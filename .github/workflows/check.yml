@@ -1,0 +1,15 @@
+# pack-documents' check: the tests, on GitHub's hosted runners. The repository is public, so it never
+# runs on the organization's own runners, where a pull request from a fork could run its code.
+name: check
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install python-docx==1.2.0
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libreoffice-writer fonts-dejavu-core
+      - run: python3 -m unittest discover -s tests -t . -v

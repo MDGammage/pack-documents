@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""doc-tools: the pack's documents from a shell.
+
+    doc-tools pdf SOURCE.md... --outdir DIR [--html-only] [--soffice BIN]
+                                           Markdown to a printable PDF (or its HTML)
+    doc-tools docx SOURCE.md OUT.docx      Markdown to a Word document, read back once saved
+    doc-tools check PATH...                every Office file under each PATH whose zip entries do not all read;
+                                           exit 1 if any
+"""
+import argparse
+import logging
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "python"))
+from documents_pack import markdown_pdf, office_integrity  # noqa: E402
+
+
+def pdf(args):
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    failures = 0
+    for src in args.sources:
+        if not src.is_file():
+            print("not a file: %s" % src, file=sys.stderr)
+            failures += 1
+            continue
+        try:
+            produced = markdown_pdf.render(src, args.outdir, args.html_only, args.soffice)
+        except (subprocess.SubprocessError, OSError, RuntimeError) as exc:
+            print("FAILED %s: %s" % (src.name, exc), file=sys.stderr)
+            failures += 1
+            continue
+        print("%s  (%s bytes)" % (produced, format(produced.stat().st_size, ",")))
+    return 1 if failures else 0
+
+
+def docx(args):
+    from documents_pack import markdown_docx       # python-docx is needed for this verb only
+    paragraphs, tables = markdown_docx.render(args.src, args.out)
+    print("rendered %s: %d paragraphs, %d tables; testzip ok" % (args.out.name, paragraphs, tables))
+    return 0
+
+
+def check(args):
+    bad = 0
+    for root in args.paths:
+        for path, problem in office_integrity.scan_office_files(root):
+            print("%s: %s" % (path, problem))
+            bad += 1
+    return 1 if bad else 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="doc-tools", description=__doc__.strip().splitlines()[0])
+    sub = ap.add_subparsers(dest="verb", required=True)
+    p = sub.add_parser("pdf")
+    p.add_argument("sources", nargs="+", type=Path)
+    p.add_argument("--outdir", type=Path, required=True)
+    p.add_argument("--html-only", action="store_true")
+    p.add_argument("--soffice", default="soffice")
+    p.set_defaults(run=pdf)
+    d = sub.add_parser("docx")
+    d.add_argument("src", type=Path)
+    d.add_argument("out", type=Path)
+    d.set_defaults(run=docx)
+    c = sub.add_parser("check")
+    c.add_argument("paths", nargs="+", type=Path)
+    c.set_defaults(run=check)
+    args = ap.parse_args(argv)
+    return args.run(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
